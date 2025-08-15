@@ -1,25 +1,103 @@
-// src/components/ChatScreen.js
 import { chatGraph } from "@/components/chatbot/graph";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import React, { useEffect, useRef, useState } from "react";
+import { Stack, useNavigation } from "expo-router";
 import {
+  Bot,
+  Loader2,
+  RefreshCw,
+  Send,
+  Trash2,
+  User,
+} from "lucide-react-native";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  ActivityIndicator,
   Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  StyleSheet,
+  RefreshControl,
+  SafeAreaView,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 
-const ChatScreen = () => {
-  const [messages, setMessages] = useState([]);
+// ---------- Types ----------
+export type ChatMessage = {
+  id?: string | number;
+  role: "user" | "assistant" | "system";
+  content: string;
+  timestamp?: string | number | Date;
+};
+
+// Generate or retrieve a persistent session id for the device
+async function getOrCreateSessionId(key = "chat_session_id"): Promise<string> {
+  let sid = await AsyncStorage.getItem(key);
+  if (!sid) {
+    sid = Math.random().toString(36).slice(2) + Date.now();
+    await AsyncStorage.setItem(key, sid);
+  }
+  return sid;
+}
+
+export default function ChatFront() {
+  const nav = useNavigation();
+  const [sessionId, setSessionId] = useState<string>("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [bootstrapping, setBootstrapping] = useState(true);
+  const [healthy, setHealthy] = useState(true);
+
   const [inputText, setInputText] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [conversationState, setConversationState] = useState(null);
   const flatListRef = useRef(null);
+
+  const listRef = useRef<FlatList<ChatMessage>>(null);
+
+  const checkBackend = useCallback(async () => {}, []);
+
+  // Header buttons
+  useEffect(() => {
+    nav.setOptions?.({
+      title: "Chat",
+      headerRight: () => (
+        <View className="flex-row items-center gap-2">
+          <HeaderIconButton
+            onPress={handleRefresh}
+            title="Refresh"
+            Icon={RefreshCw}
+            testID="refresh"
+          />
+          <HeaderIconButton
+            onPress={confirmClear}
+            title="Clear"
+            Icon={Trash2}
+            testID="clear"
+          />
+        </View>
+      ),
+    });
+  }, [nav, handleRefresh, confirmClear]);
+
+  // Bootstrap session + history
+  useEffect(() => {}, [checkBackend]);
+
+  const scrollToEnd = useCallback(() => {
+    requestAnimationFrame(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    });
+  }, []);
 
   useEffect(() => {
     initializeChatbot();
@@ -138,160 +216,178 @@ const ChatScreen = () => {
     }
   };
 
-  const renderMessage = ({ item }) => (
-    <View
-      style={[
-        styles.messageContainer,
-        item.role === "user" ? styles.userMessage : styles.aiMessage,
-      ]}
-    >
-      <Text
-        style={[
-          styles.messageText,
-          item.role === "user" ? styles.userMessageText : styles.aiMessageText,
-        ]}
-      >
-        {item.content}
-      </Text>
-      <Text style={styles.timestamp}>
-        {new Date(item.timestamp).toLocaleTimeString()}
-      </Text>
-    </View>
-  );
+  const handleSend = useCallback(async () => {}, [input, sessionId, loading]);
+
+  const handleRefresh = useCallback(async () => {}, [sessionId]);
+
+  const confirmClear = useCallback(() => {}, [sessionId]);
+
+  const renderItem = useCallback(({ item }: { item: ChatMessage }) => {
+    return <MessageBubble message={item} />;
+  }, []);
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    <SafeAreaView className="flex-1 bg-white dark:bg-neutral-900">
+      <Stack.Screen options={{ headerShown: true, title: "Chat" }} />
+
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.select({ ios: "padding", android: undefined })}
+        keyboardVerticalOffset={Platform.select({ ios: 84, android: 0 })}
+      >
+        {/* Messages */}
+        <FlatList
+          ref={listRef}
+          data={messages}
+          keyExtractor={(m, i) => String(m.id ?? i)}
+          renderItem={renderItem}
+          contentContainerStyle={{ padding: 12, paddingBottom: 24 }}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          }
+          onContentSizeChange={scrollToEnd}
+          onLayout={scrollToEnd}
+          ListEmptyComponent={
+            bootstrapping ? (
+              <View className="flex-1 items-center justify-center py-24">
+                <ActivityIndicator />
+                <Text className="mt-2 text-neutral-500">
+                  Loading conversation…
+                </Text>
+              </View>
+            ) : (
+              <View className="items-center justify-center py-24">
+                <Bot size={28} />
+                <Text className="mt-2 text-base text-neutral-500">
+                  Start the conversation below
+                  {!healthy ? " (backend offline?)" : ""}
+                </Text>
+              </View>
+            )
+          }
+        />
+
+        {/* Composer */}
+        <View className="border-t border-neutral-200 dark:border-neutral-800 p-2">
+          <View className="flex-row items-end gap-2">
+            <TextInput
+              value={input}
+              onChangeText={setInput}
+              placeholder="Type your message…"
+              multiline
+              className="flex-1 rounded-2xl border border-neutral-300 dark:border-neutral-700 px-3 py-2 text-base text-neutral-900 dark:text-neutral-100"
+              placeholderTextColor={
+                Platform.OS === "ios" ? "#9CA3AF" : undefined
+              }
+              editable={!loading}
+            />
+            <TouchableOpacity
+              className="rounded-2xl px-3 py-2 bg-neutral-900 dark:bg-neutral-100"
+              onPress={handleSend}
+              disabled={loading || !input.trim()}
+              accessibilityLabel="Send message"
+            >
+              {loading ? (
+                <Loader2 className="text-white" color={"white"} size={20} />
+              ) : (
+                <Send className="text-white" color={"white"} size={20} />
+              )}
+            </TouchableOpacity>
+          </View>
+          <View className="mt-1 flex-row gap-3">
+            <TouchableOpacity
+              onPress={handleRefresh}
+              className="px-2 py-1 rounded-lg"
+            >
+              <View className="flex-row items-center gap-1">
+                <RefreshCw size={16} />
+                <Text className="text-xs text-neutral-500">Sync</Text>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={confirmClear}
+              className="px-2 py-1 rounded-lg"
+            >
+              <View className="flex-row items-center gap-1">
+                <Trash2 size={16} />
+                <Text className="text-xs text-red-500">Clear</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+// ---------- UI pieces ----------
+function HeaderIconButton({ onPress, title, Icon, testID }: any) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityLabel={title}
+      testID={testID}
+      className="px-2 py-1"
     >
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>AI Chatbot</Text>
-      </View>
+      <Icon size={20} />
+    </TouchableOpacity>
+  );
+}
 
-      <FlatList
-        ref={flatListRef}
-        data={messages}
-        renderItem={renderMessage}
-        keyExtractor={(item) => item.id.toString()}
-        style={styles.messagesList}
-        onContentSizeChange={() => flatListRef.current?.scrollToEnd()}
-      />
+function MessageBubble({ message }: { message: ChatMessage }) {
+  const isUser = message.role === "user";
+  const isSystem = message.role === "system";
+  const time = useMemo(() => {
+    try {
+      const d = new Date(message.timestamp ?? Date.now());
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return "";
+    }
+  }, [message.timestamp]);
 
-      {isLoading && (
-        <View style={styles.loadingContainer}>
-          <Text style={styles.loadingText}>AI is typing...</Text>
+  return (
+    <View
+      className={`mb-2 flex-row items-start ${isUser ? "justify-end" : "justify-start"}`}
+    >
+      {!isUser && (
+        <View className="mr-2 mt-1 rounded-full bg-neutral-200 dark:bg-neutral-800 p-2">
+          <Bot size={16} />
         </View>
       )}
-
-      <View style={styles.inputContainer}>
-        <TextInput
-          style={styles.textInput}
-          value={inputText}
-          onChangeText={setInputText}
-          placeholder="Type your message..."
-          multiline
-          maxLength={1000}
-        />
-        <TouchableOpacity
-          style={[
-            styles.sendButton,
-            (!inputText.trim() || isLoading) && styles.sendButtonDisabled,
-          ]}
-          onPress={sendMessage}
-          disabled={!inputText.trim() || isLoading}
+      <View
+        className={`${
+          isUser
+            ? "bg-neutral-900 dark:bg-neutral-100"
+            : isSystem
+              ? "bg-neutral-50 dark:bg-neutral-900"
+              : "bg-neutral-100 dark:bg-neutral-800"
+        } max-w-[82%] rounded-2xl px-3 py-2`}
+      >
+        <Text
+          className={`${
+            isUser
+              ? "text-white dark:text-neutral-900"
+              : "text-neutral-900 dark:text-neutral-100"
+          }`}
         >
-          <Text style={styles.sendButtonText}>Send</Text>
-        </TouchableOpacity>
+          {message.content}
+        </Text>
+        <Text
+          className={`mt-1 text-[10px] ${
+            isUser
+              ? "text-neutral-300 dark:text-neutral-700"
+              : "text-neutral-500"
+          }`}
+        >
+          {time}
+        </Text>
       </View>
-    </KeyboardAvoidingView>
+      {isUser && (
+        <View className=" ml-2 mt-1 rounded-full bg-neutral-200 dark:bg-neutral-800 p-2">
+          <User size={16} />
+        </View>
+      )}
+    </View>
   );
-};
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#f5f5f5",
-  },
-  header: {
-    backgroundColor: "#2196F3",
-    padding: 16,
-    paddingTop: Platform.OS === "ios" ? 50 : 16,
-  },
-  headerTitle: {
-    color: "white",
-    fontSize: 20,
-    fontWeight: "bold",
-    textAlign: "center",
-  },
-  messagesList: {
-    flex: 1,
-    padding: 16,
-  },
-  messageContainer: {
-    marginVertical: 8,
-    padding: 12,
-    borderRadius: 12,
-    maxWidth: "80%",
-  },
-  userMessage: {
-    backgroundColor: "#2196F3",
-    alignSelf: "flex-end",
-  },
-  aiMessage: {
-    backgroundColor: "#e0e0e0",
-    alignSelf: "flex-start",
-  },
-  messageText: {
-    fontSize: 16,
-  },
-  userMessageText: {
-    color: "white",
-  },
-  aiMessageText: {
-    color: "#333",
-  },
-  timestamp: {
-    fontSize: 12,
-    color: "#666",
-    marginTop: 4,
-  },
-  loadingContainer: {
-    padding: 16,
-    alignItems: "center",
-  },
-  loadingText: {
-    color: "#666",
-    fontStyle: "italic",
-  },
-  inputContainer: {
-    flexDirection: "row",
-    padding: 16,
-    backgroundColor: "white",
-    alignItems: "flex-end",
-  },
-  textInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: "#ddd",
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginRight: 12,
-    maxHeight: 100,
-  },
-  sendButton: {
-    backgroundColor: "#2196F3",
-    borderRadius: 20,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-  },
-  sendButtonDisabled: {
-    backgroundColor: "#ccc",
-  },
-  sendButtonText: {
-    color: "white",
-    fontWeight: "bold",
-  },
-});
-
-export default ChatScreen;
+}

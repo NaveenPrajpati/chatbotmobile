@@ -1,4 +1,3 @@
-// src/chatbot/nodes.js
 import { PromptTemplate } from "@langchain/core/prompts";
 import { ChatOpenAI } from "@langchain/openai";
 
@@ -7,7 +6,7 @@ const llm = new ChatOpenAI({
   temperature: 0.7,
 });
 
-export async function greetingNode(state) {
+export async function greetingNode(state: { messages: string | any[] }) {
   if (state.messages.length === 0) {
     return {
       ...state,
@@ -23,7 +22,11 @@ export async function greetingNode(state) {
   return { ...state, currentStep: "processing" };
 }
 
-export async function processingNode(state) {
+export async function processingNode(state: {
+  messages: any[];
+  context: any;
+  userProfile: any;
+}) {
   const lastMessage = state.messages[state.messages.length - 1];
 
   if (lastMessage.role === "user") {
@@ -43,7 +46,7 @@ export async function processingNode(state) {
         userProfile: JSON.stringify(state.userProfile),
         history: state.messages
           .slice(-5)
-          .map((m) => `${m.role}: ${m.content}`)
+          .map((m: { role: any; content: any }) => `${m.role}: ${m.content}`)
           .join("\n"),
         message: lastMessage.content,
       })
@@ -65,7 +68,7 @@ export async function processingNode(state) {
   return state;
 }
 
-export async function responseNode(state) {
+export async function responseNode(state: any) {
   // Final processing before sending response
   return {
     ...state,
@@ -73,10 +76,13 @@ export async function responseNode(state) {
   };
 }
 
-export async function memoryUpdateNode(state) {
+export async function memoryUpdateNode(state: {
+  messages: any[];
+  userProfile: any;
+}) {
   // Update user profile and context based on conversation
   const lastUserMessage = state.messages
-    .filter((m) => m.role === "user")
+    .filter((m: { role: string }) => m.role === "user")
     .slice(-1)[0];
 
   // Extract user preferences, context, etc.
@@ -93,7 +99,7 @@ export async function memoryUpdateNode(state) {
   };
 }
 
-export function routeMessage(state) {
+export function routeMessage(state: { messages: string | any[] }) {
   const lastMessage = state.messages[state.messages.length - 1];
 
   // Simple routing logic - can be enhanced with ML classification

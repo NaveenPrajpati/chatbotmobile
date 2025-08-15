@@ -71,7 +71,18 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bootstrapping, setBootstrapping] = useState(true);
+  const [healthy, setHealthy] = useState(true);
+
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  // console.log(messages);
+  const checkBackend = useCallback(async () => {
+    try {
+      await chatAPI.getHealth();
+      setHealthy(true);
+    } catch {
+      setHealthy(false);
+    }
+  }, []);
 
   // Header buttons
   useEffect(() => {
@@ -94,13 +105,14 @@ export default function ChatScreen() {
         </View>
       ),
     });
-  }, [nav, messages]);
+  }, [nav, handleRefresh, confirmClear]);
 
   // Bootstrap session + history
   useEffect(() => {
     (async () => {
       try {
         setBootstrapping(true);
+        await checkBackend();
         const sid = await getOrCreateSessionId();
         setSessionId(sid);
         const res = await chatAPI.getConversationHistory(sid);
@@ -111,7 +123,7 @@ export default function ChatScreen() {
         setBootstrapping(false);
       }
     })();
-  }, []);
+  }, [checkBackend]);
 
   const scrollToEnd = useCallback(() => {
     requestAnimationFrame(() => {
@@ -138,36 +150,17 @@ export default function ChatScreen() {
     try {
       const res = await chatAPI.sendMessage(text, sessionId, "naveen", {});
       // Normalize and append assistant message(s)
-      const normalized = normalizeHistoryPayload(res);
-
-      // If API only returns the reply text, adapt
-      if (Array.isArray(normalized) && normalized.length > 0) {
-        // Heuristic: diff new assistant messages vs what we had
-        setMessages((prev) => {
-          // If server returned full history, just use that
-          if (normalized.length >= prev.length) return normalized;
-          // Else append any assistant-looking last item
-          const last = normalized[normalized.length - 1];
-          return [
-            ...prev,
-            last?.role
-              ? last
-              : ({
-                  role: "assistant",
-                  content: String(res?.reply || res?.content || ""),
-                  id: `a-${Date.now()}`,
-                } as ChatMessage),
-          ];
-        });
-      } else {
-        // Fallback shape
-        const replyText = String((res && (res.reply || res.content)) || "");
-        if (replyText)
-          setMessages((p) => [
-            ...p,
-            { id: `a-${Date.now()}`, role: "assistant", content: replyText },
-          ]);
-      }
+      console.log(res);
+      // setMessages((p) => [...p, res]);
+      setMessages((p) => [
+        ...p,
+        {
+          content: res.message,
+          id: messages.length + 1,
+          role: "assistant",
+          timestamp: Date.now(),
+        },
+      ]);
     } catch (e: any) {
       Alert.alert("Send failed", e?.message || "Unknown error");
       // Rollback optimistic?
@@ -229,6 +222,17 @@ export default function ChatScreen() {
         behavior={Platform.select({ ios: "padding", android: undefined })}
         keyboardVerticalOffset={Platform.select({ ios: 84, android: 0 })}
       >
+        {/* Backend health banner */}
+        {!healthy && (
+          <View className="bg-red-50 border-b border-red-200 px-3 py-2">
+            <Text className="text-xs text-red-700">
+              Backend unreachable. On Android emulator use http://10.0.2.2:8000;
+              on iOS simulator use http://127.0.0.1:8000; on a device use your
+              machine’s LAN IP. Or set EXPO_PUBLIC_CHAT_API_URL.
+            </Text>
+          </View>
+        )}
+
         {/* Messages */}
         <FlatList
           ref={listRef}
@@ -254,6 +258,7 @@ export default function ChatScreen() {
                 <Bot size={28} />
                 <Text className="mt-2 text-base text-neutral-500">
                   Start the conversation below
+                  {!healthy ? " (backend offline?)" : ""}
                 </Text>
               </View>
             )
@@ -281,9 +286,9 @@ export default function ChatScreen() {
               accessibilityLabel="Send message"
             >
               {loading ? (
-                <Loader2 className="text-white" size={20} />
+                <Loader2 className="text-white" color={"white"} size={20} />
               ) : (
-                <Send className="text-white" size={20} />
+                <Send className="text-white" color={"white"} size={20} />
               )}
             </TouchableOpacity>
           </View>
@@ -329,6 +334,7 @@ function HeaderIconButton({ onPress, title, Icon, testID }: any) {
 
 function MessageBubble({ message }: { message: ChatMessage }) {
   const isUser = message.role === "user";
+  const isSystem = message.role === "system";
   const time = useMemo(() => {
     try {
       const d = new Date(message.timestamp ?? Date.now());
@@ -340,10 +346,10 @@ function MessageBubble({ message }: { message: ChatMessage }) {
 
   return (
     <View
-      className={`mb-2 flex-row ${isUser ? "justify-end" : "justify-start"}`}
+      className={`mb-2 flex-row items-start ${isUser ? "justify-end" : "justify-start"}`}
     >
       {!isUser && (
-        <View className="mr-2 mt-1 rounded-full bg-neutral-200 dark:bg-neutral-800 p-1">
+        <View className="mr-2 mt-1 rounded-full bg-neutral-200 dark:bg-neutral-800 p-2">
           <Bot size={16} />
         </View>
       )}
@@ -351,7 +357,9 @@ function MessageBubble({ message }: { message: ChatMessage }) {
         className={`${
           isUser
             ? "bg-neutral-900 dark:bg-neutral-100"
-            : "bg-neutral-100 dark:bg-neutral-800"
+            : isSystem
+              ? "bg-neutral-50 dark:bg-neutral-900"
+              : "bg-neutral-100 dark:bg-neutral-800"
         } max-w-[82%] rounded-2xl px-3 py-2`}
       >
         <Text
@@ -374,7 +382,7 @@ function MessageBubble({ message }: { message: ChatMessage }) {
         </Text>
       </View>
       {isUser && (
-        <View className="ml-2 mt-1 rounded-full bg-neutral-200 dark:bg-neutral-800 p-1">
+        <View className=" ml-2 mt-1 rounded-full bg-neutral-200 dark:bg-neutral-800 p-2">
           <User size={16} />
         </View>
       )}

@@ -49,7 +49,8 @@
       "router": {},
       "eas": {
         "projectId": "a8f89aea-7858-4cb1-8be2-f798624ea9c7"
-      }
+      },
+      "EXPO_PUBLIC_CHAT_API_URL": "http://127.0.0.1:8000"
     }
   }
 }

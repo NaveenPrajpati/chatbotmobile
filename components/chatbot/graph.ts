@@ -1,5 +1,5 @@
 // src/chatbot/graph.js
-import { StateGraph } from "@langchain/langgraph/web";
+import { END, START, StateGraph } from "@langchain/langgraph/web";
 import {
   greetingNode,
   memoryUpdateNode,
@@ -33,8 +33,7 @@ workflow.addConditionalEdges("processing", routeMessage, {
   simple: "response",
   complex: "memory_update",
 });
-
-workflow.setEntryPoint("greeting");
-workflow.setFinishPoint("response");
+workflow.addEdge(START, "greeting");
+workflow.addEdge("response", END);
 
 export const chatGraph = workflow.compile();
